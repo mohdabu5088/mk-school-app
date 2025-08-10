@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Milli Karwaan Public School — App</title>
+<meta name="description" content="Milli Karwaan Public School Balrampur — Homework, Notices, Events, Gallery, Contact" />
+<meta name="theme-color" content="#0369a1" />
+<link rel="icon" href="https://i.postimg.cc/FdgBXQng/erasebg-transformed.png" />
+
+<script>
+  // CONFIG: change if you want a different default logo
+  const DEFAULT_LOGO = "https://i.postimg.cc/FdgBXQng/erasebg-transformed.png";
+  const DBKEY = "mkps_full_v1";
+  const DEFAULT_DATA = {
+    schoolName: "Milli Karwaan Public School Balrampur",
+    contact: "9758919151",
+    address: "Baluha Police Chowki, Balrampur",
+    adminName: "",
+    selectedClasses: ["1","2","3","4","5","6","7","8"],
+    unlisted: false,
+    homework: [],    // {class,subject,desc,date,source:'local'|'sheet'}
+    notices: [],     // {head,body,date}
+    events: [],      // {title,date,details}
+    gallery: [],     // array of dataURLs or external URLs
+    teachers: [],    // {name,subject,photo}
+    feesLink: "",
+    sheetHomeworkApi: "" // optional Google Apps Script WebApp URL
+  };
+
+  // create minimal manifest for PWA (runtime)
+  (function createManifest() {
+    const manifest = {
+      name: DEFAULT_DATA.schoolName,
+      short_name: "MKPS",
+      start_url: ".",
+      display: "standalone",
+      background_color: "#083344",
+      theme_color: "#0369a1",
+      icons:[ { src: DEFAULT_LOGO, sizes:"192x192", type:"image/png" } ]
+    };
+    const blob = new Blob([JSON.stringify(manifest)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('link'); link.rel='manifest'; link.href = url;
+    document.head.appendChild(link);
+  })();
+</script>
+
+<style>
+  :root{
+    --accent:#0369a1; --bg1:#061724; --bg2:#083344; --muted:#9ca3af; --card: rgba(255,255,255,0.04);
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,Arial;
+    background:linear-gradient(180deg,var(--bg1),var(--bg2));color:#e8f3fb;
+    -webkit-font-smoothing:antialiased;
+  }
+  header{display:flex;gap:12px;align-items:center;padding:14px 16px;border-bottom:1px solid rgba(255,255,255,0.04)}
+  .logo-wrap{width:64px;height:64px;border-radius:12px;background:linear-gradient(135deg,#06b6d4,#0ea5e9);overflow:hidden;display:flex;align-items:center;justify-content:center}
+  .logo-wrap img{width:100%;height:100%;object-fit:contain}
+  .brand h1{font-size:1.05rem;margin:0}
+  .brand p{margin:0;font-size:0.85rem;color:var(--muted)}
+  nav{display:flex;gap:8px;padding:12px;overflow:auto;background:rgba(0,0,0,0.12);border-bottom:1px solid rgba(255,255,255,0.02)}
+  .tab{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:9px 12px;border-radius:10px;color:inherit;cursor:pointer;white-space:nowrap}
+  .tab.active{background:var(--accent);color:#042231}
+  main{padding:16px;max-width:1100px;margin:12px auto}
+  .card{background:var(--card);padding:14px;border-radius:var(--radius);margin-bottom:14px;border:1px solid rgba(255,255,255,0.04)}
+  .grid{display:grid;gap:12px}
+  .two{grid-template-columns:1fr 360px}
+  input,select,textarea,button{font-family:inherit}
+  input,select,textarea{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.06);background:rgba(255,255,255,0.02);color:inherit;margin-top:6px}
+  .btn{background:var(--accent);color:white;padding:10px;border-radius:10px;border:none;cursor:pointer;font-weight:600}
+  .small{font-size:0.86rem;color:var(--muted)}
+  .list-item{padding:10px;border-radius:10px;background:rgba(255,255,255,0.02);margin-top:8px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+  .meta{font-size:0.82rem;color:var(--muted)}
+  .gallery-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .gallery-grid img{width:100%;height:100px;object-fit:cover;border-radius:8px;cursor:pointer}
+  .modal-back{position:fixed;inset:0;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;z-index:9999}
+  .modal{background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.02));padding:18px;border-radius:12px;width:520px;max-width:95%}
+  .classes-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+  .chip{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.08);text-align:center;cursor:pointer}
+  .chip.selected{background:var(--accent);color:#042231;font-weight:700}
+  footer{text-align:center;padding:18px;color:var(--muted);font-size:0.85rem;margin-top:10px}
+  @media (max-width:900px){
+    .two{grid-template-columns:1fr}
+    .logo-wrap{width:56px;height:56px}
+    .gallery-grid img{height:80px}
+    .modal{width:92%}
+  }
+</style>
+</head>
+<body>
+
+<!-- Setup modal -->
+<div id="setup-modal" class="modal-back" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3>Welcome — Initial Setup</h3>
+    <p class="small">Select classes (1–8) to serve. You can change this later in Admin → About → Import/Export.</p>
+
+    <label class="small">Select Classes</label>
+    <div id="classes-grid" class="classes-grid"></div>
+
+    <div style="height:8px"></div>
+    <label class="small">Admin / Contact (optional)</label>
+    <input id="setup-admin" placeholder="Eg: Mr. Khan - 9758919151">
+
+    <div style="height:8px"></div>
+    <label><input type="checkbox" id="setup-unlisted" style="margin-right:8px"> Make site Unlisted (noindex)</label>
+
+    <div style="height:12px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" onclick="saveSetup()">Save & Continue</button>
+    </div>
+  </div>
+</div>
+
+<header>
+  <div class="logo-wrap"><img id="site-logo" src="" alt="Logo"></div>
+  <div class="brand">
+    <h1 id="school-name">Milli Karwaan Public School Balrampur</h1>
+    <p id="school-sub" class="small">Baluha Police Chowki, Balrampur • 9758919151</p>
+  </div>
+</header>
+
+<nav id="nav">
+  <button class="tab active" data-tab="home">Home</button>
+  <button class="tab" data-tab="homework">Homework</button>
+  <button class="tab" data-tab="notices">Notices</button>
+  <button class="tab" data-tab="events">Events</button>
+  <button class="tab" data-tab="gallery">Gallery</button>
+  <button class="tab" data-tab="teachers">Teachers</button>
+  <button class="tab" data-tab="fees">Fees</button>
+  <button class="tab" data-tab="contact">Contact</button>
+  <button class="tab" data-tab="about">About</button>
+</nav>
+
+<main>
+  <!-- HOME -->
+  <section id="home" class="card">
+    <h2>Welcome 👋</h2>
+    <p class="small" id="home-sub">Official App — quick access to homework, notices, events & contacts.</p>
+
+    <div class="card">
+      <h3>School Timings</h3>
+      <p class="small"><strong>Primary:</strong> 8:30 AM – 1:00 PM<br><strong>Secondary:</strong> 8:30 AM – 3:00 PM</p>
+    </div>
+
+    <div class="grid two">
+      <div class="card">
+        <h3>Latest Notice</h3>
+        <div id="latest-notice" class="small">No notices yet.</div>
+      </div>
+
+      <div class="card">
+        <h3>Quick Actions</h3>
+        <button class="btn" onclick="openTab('homework')">Add Homework</button>
+        <div style="height:8px"></div>
+        <button class="btn" onclick="openTab('notices')">Post Notice</button>
+        <div style="height:8px"></div>
+        <button class="btn" onclick="showSetup()">Run Setup</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOMEWORK -->
+  <section id="homework" class="card" style="display:none">
+    <h2>Homework</h2>
+    <p class="small">Add unlimited homework notes. Choose class, subject. Use Google Sheets API if configured.</p>
+
+    <div class="card">
+      <label>Title / Short</label>
+      <input id="hw-title" placeholder="Eg: Maths - Page 23 Q1-Q5">
+      <label>Class</label>
+      <select id="hw-class"></select>
+      <label>Subject</label>
+      <input id="hw-subject" placeholder="Eg: Math / English / Science">
+      <label>Date</label>
+      <input id="hw-date" type="date">
+      <label>Details / Link</label>
+      <textarea id="hw-desc" rows="3" placeholder="Write the homework or paste link to file (Google Drive / PDF)"></textarea>
+      <div style="height:8px"></div>
+      <button class="btn" onclick="addHomework()">Add Homework</button>
+    </div>
+
+    <div style="height:8px"></div>
+    <div class="card">
+      <label>Filter by Class</label>
+      <select id="filter-class" onchange="renderHomework()"><option value="all">All selected classes</option></select>
+      <div style="height:8px"></div>
+      <small class="small">Tip: To auto-load homework from Google Sheet, go to Admin → Homework Settings and paste your Google Apps Script Web App URL.</small>
+    </div>
+
+    <div id="homework-list"></div>
+    <div style="height:6px"></div>
+    <button class="btn" onclick="clearHomework()">Clear All Homework</button>
+  </section>
+
+  <!-- NOTICES -->
+  <section id="notices" class="card" style="display:none">
+    <h2>Notice Board</h2>
+    <div class="card">
+      <label>Headline</label>
+      <input id="notice-head" placeholder="Eg: Sports Day on 20th Aug">
+      <label>Details</label>
+      <textarea id="notice-body" rows="3"></textarea>
+      <div style="height:8px"></div>
+      <button class="btn" onclick="addNotice()">Post Notice</button>
+    </div>
+    <div id="notice-list"></div>
+  </section>
+
+  <!-- EVENTS -->
+  <section id="events" class="card" style="display:none">
+    <h2>Events</h2>
+    <div class="card">
+      <label>Event Title</label>
+      <input id="ev-title" placeholder="Eg: Annual Function">
+      <label>Date</label>
+      <input id="ev-date" type="date">
+      <label>Details</label>
+      <input id="ev-body" placeholder="Short details or venue">
+      <button class="btn" onclick="addEvent()">Add Event</button>
+    </div>
+    <div id="events-list"></div>
+  </section>
+
+  <!-- GALLERY -->
+  <section id="gallery" class="card" style="display:none">
+    <h2>Photo Gallery</h2>
+    <div class="card">
+      <input id="gallery-upload" type="file" accept="image/*" multiple onchange="uploadGallery(event)">
+      <div style="height:8px"></div>
+      <div class="gallery-grid" id="gallery-grid"></div>
+    </div>
+  </section>
+
+  <!-- TEACHERS -->
+  <section id="teachers" class="card" style="display:none">
+    <h2>Teachers</h2>
+    <div class="card">
+      <input id="t-name" placeholder="Name">
+      <input id="t-sub" placeholder="Subject">
+      <input id="t-photo" placeholder="Photo URL (optional)">
+      <button class="btn" onclick="addTeacher()">Add Teacher</button>
+    </div>
+    <div id="teachers-list"></div>
+  </section>
+
+  <!-- FEES -->
+  <section id="fees" class="card" style="display:none">
+    <h2>Fees / Payments</h2>
+    <div class="card">
+      <input id="fees-link" placeholder="Payment link (https://...)">
+      <button class="btn" onclick="saveFeesLink()">Save Link</button>
+    </div>
+    <div style="margin-top:8px">
+      <a id="pay-link" href="#" target="_blank" class="btn">Open Payment Link</a>
+    </div>
+  </section>
+
+  <!-- CONTACT -->
+  <section id="contact" class="card" style="display:none">
+    <h2>Contact Us</h2>
+    <p class="small">Phone: <strong id="contact-phone">9758919151</strong> • Address: <span id="contact-address">Baluha Police Chowki, Balrampur</span></p>
+    <div class="card">
+      <label>Your Name</label>
+      <input id="ct-name" placeholder="Your name">
+      <label>Your Message</label>
+      <textarea id="ct-msg" rows="3"></textarea>
+      <button class="btn" onclick="sendContact()">Send (opens email)</button>
+    </div>
+  </section>
+
+  <!-- ABOUT / ADMIN -->
+  <section id="about" class="card" style="display:none">
+    <h2>About & Admin Tools</h2>
+    <p class="small" id="about-text">Milli Karwaan Public School — committed to quality education and community upliftment.</p>
+
+    <div class="card">
+      <h3>Admin Tools</h3>
+      <p class="small">Export / Import data, configure Google Sheets homework API, change school details.</p>
+
+      <label>Google Sheet Homework API (optional)</label>
+      <input id="sheet-api" placeholder="Paste Google Apps Script Web App URL here">
+      <div style="height:8px"></div>
+      <button class="btn" onclick="saveSheetApi()">Save Homework API</button>
+
+      <hr style="margin:12px 0;border-color:rgba(255,255,255,0.04)">
+
+      <label>School Name</label>
+      <input id="admin-school" placeholder="School name">
+      <label>Contact</label>
+      <input id="admin-contact" placeholder="9758919151">
+      <label>Address</label>
+      <input id="admin-address" placeholder="Address">
+      <div style="height:8px"></div>
+      <button class="btn" onclick="saveSchoolInfo()">Save School Info</button>
+
+      <hr style="margin:12px 0;border-color:rgba(255,255,255,0.04)">
+
+      <button class="btn" onclick="exportData()">Export Data (JSON)</button>
+      <div style="height:8px"></div>
+      <textarea id="import-area" rows="4" placeholder="Paste JSON here to import"></textarea>
+      <div style="height:8px"></div>
+      <button class="btn" onclick="importData()">Import Data</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  &copy; <span id="year"></span> <span id="school-footer">Milli Karwaan Public School Balrampur</span> • <span class="small">Managed via simple PWA</span>
+</footer>
+
+<script>
+  // Utilities
+  function qs(s){ return document.querySelector(s) }
+  function qsa(s){ return Array.from(document.querySelectorAll(s)) }
+  function escapeHtml(s){ if(!s) return ''; return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') }
+
+  // Storage helpers
+  function getData(){
+    const raw = localStorage.getItem(DBKEY);
+    if(!raw){
+      localStorage.setItem(DBKEY, JSON.stringify(DEFAULT_DATA));
+      return JSON.parse(JSON.stringify(DEFAULT_DATA));
+    }
+    try { return JSON.parse(raw) } catch(e){ localStorage.setItem(DBKEY, JSON.stringify(DEFAULT_DATA)); return JSON.parse(JSON.stringify(DEFAULT_DATA)); }
+  }
+  function saveData(d){ localStorage.setItem(DBKEY, JSON.stringify(d)); }
+
+  // Setup modal logic
+  function buildClassChips(selected){
+    const grid = qs('#classes-grid'); grid.innerHTML = '';
+    for(let i=1;i<=8;i++){
+      const chip = document.createElement('div');
+      chip.className = 'chip ' + (selected.includes(String(i)) ? 'selected' : '');
+      chip.textContent = String(i);
+      chip.dataset.val = String(i);
+      chip.onclick = ()=> chip.classList.toggle('selected');
+      grid.appendChild(chip);
+    }
+  }
+  function showSetup(){ qs('#setup-modal').style.display = 'flex' }
+  function hideSetup(){ qs('#setup-modal').style.display = 'none' }
+  function saveSetup(){
+    const chips = Array.from(qsa('#classes-grid .chip.selected')).map(c=> c.dataset.val);
+    if(!chips.length){ alert('Select at least one class'); return; }
+    const d = getData();
+    d.selectedClasses = chips;
+    d.adminName = qs('#setup-admin').value.trim();
+    d.unlisted = !!qs('#setup-unlisted').checked;
+    saveData(d);
+    applyUnlisted(d.unlisted);
+    hideSetup(); initUI();
+    alert('Setup saved');
+  }
+  function applyUnlisted(flag){
+    const existing = document.querySelector('meta[name="robots"]');
+    if(flag){
+      if(!existing){ const m = document.createElement('meta'); m.name='robots'; m.content='noindex'; document.head.appendChild(m); } else existing.content='noindex';
+    } else { if(existing) existing.remove(); }
+  }
+
+  // Tab switching
+  qsa('.tab').forEach(b=> b.addEventListener('click', ()=> openTab(b.dataset.tab)));
+  function openTab(id){
+    qsa('main section').forEach(s=> s.style.display = 'none');
+    qs('#'+id).style.display = 'block';
+    qsa('.tab').forEach(t=> t.classList.remove('active'));
+    const btn = document.querySelector('.tab[data-tab="'+id+'"]'); if(btn) btn.classList.add('active');
+    // render area-specific
+    if(id==='home') renderLatestNotice();
+    if(id==='homework') renderHomework();
+    if(id==='notices') renderNotices();
+    if(id==='events') renderEvents();
+    if(id==='gallery') renderGallery();
+    if(id==='teachers') renderTeachers();
+    if(id==='fees') renderFees();
+  }
+
+  // RENDER / CRUD functions
+  function renderHomework(){
+    const d = getData();
+    const filter = qs('#filter-class').value;
+    const container = qs('#homework-list'); container.innerHTML='';
+    // Build items from d.homework (local) and, if sheet configured, sheet data (will be merged)
+    let items = d.homework.slice();
+    // if sheet URL present, we'll fetch and merge live — fetchSheetHomework will update d.homework with source 'sheet'
+    // Show filtered
+    if(filter !== 'all') items = items.filter(it => it.cls === filter);
+    if(!items.length){ container.innerHTML = '<div class="small meta">No homework yet.</div>'; return; }
+    items.slice().reverse().forEach((hw, idx)=>{
+      const el = document.createElement('div'); el.className='list-item';
+      el.innerHTML = `<div><strong>${escapeHtml(hw.title||hw.subject||'')}</strong><div class="meta">Class ${escapeHtml(hw.cls||'')} • ${escapeHtml(hw.date||'')}</div><div class="small">${escapeHtml(hw.desc||'')}</div></div><div><button class="btn" onclick="deleteHomework(${d.homework.length-1 - idx})">Delete</button></div>`;
+      container.appendChild(el);
+    });
+  }
+  function addHomework(){
+    const title = qs('#hw-title').value.trim();
+    const cls = qs('#hw-class').value;
+    const subj = qs('#hw-subject').value.trim();
+    const date = qs('#hw-date').value;
+    const desc = qs('#hw-desc').value.trim();
+    if(!title && !subj){ alert('Enter title or subject'); return; }
+    const d = getData();
+    d.homework.push({title: title || (subj+' homework'), cls, subject: subj, desc, date, source:'local', created: new Date().toISOString()});
+    saveData(d);
+    qs('#hw-title').value=''; qs('#hw-desc').value=''; qs('#hw-subject').value='';
+    renderHomework(); openTab('homework');
+  }
+  function deleteHomework(i){ const d=getData(); d.homework.splice(i,1); saveData(d); renderHomework(); }
+
+  function clearHomework(){ if(!confirm('Clear all homework?')) return; const d=getData(); d.homework=[]; saveData(d); renderHomework(); }
+
+  // Notices
+  function renderNotices(){ const d=getData(); const el=qs('#notice-list'); el.innerHTML=''; if(!d.notices.length){ el.innerHTML='<div class="small meta">No notices posted.</div>'; return; } d.notices.slice().reverse().forEach((n,i)=>{ const row=document.createElement('div'); row.className='list-item'; row.innerHTML = `<div><strong>${escapeHtml(n.head)}</strong><div class="meta">${escapeHtml(n.date)}</div><div class="small">${escapeHtml(n.body)}</div></div><div><button class="btn" onclick="deleteNotice(${d.notices.length-1 - i})">Delete</button></div>`; el.appendChild(row); }); renderLatestNotice(); }
+  function addNotice(){ const head=qs('#notice-head').value.trim(); const body=qs('#notice-body').value.trim(); if(!head){ alert('Headline required'); return; } const d=getData(); d.notices.push({head,body,date:new Date().toLocaleDateString()}); saveData(d); qs('#notice-head').value=''; qs('#notice-body').value=''; renderNotices(); openTab('notices'); }
+  function deleteNotice(i){ const d=getData(); d.notices.splice(i,1); saveData(d); renderNotices(); }
+  function renderLatestNotice(){ const d=getData(); const el = qs('#latest-notice'); if(!d.notices.length){ el.innerText='No notices yet.'; return; } const n = d.notices[d.notices.length-1]; el.innerHTML = `<strong>${escapeHtml(n.head)}</strong><div class="meta">${escapeHtml(n.body)}</div>`; }
+
+  // Events
+  function renderEvents(){ const d=getData(); const el=qs('#events-list'); el.innerHTML=''; if(!d.events.length){ el.innerHTML='<div class="small meta">No upcoming events.</div>'; return; } d.events.slice().reverse().forEach((e,i)=>{ const row=document.createElement('div'); row.className='list-item'; row.innerHTML = `<div><strong>${escapeHtml(e.title)}</strong><div class="meta">${escapeHtml(e.date)}</div><div class="small">${escapeHtml(e.details)}</div></div><div><button class="btn" onclick="deleteEvent(${d.events.length-1 - i})">Delete</button></div>`; el.appendChild(row); }); }
+  function addEvent(){ const title=qs('#ev-title').value.trim(); const date=qs('#ev-date').value; const details=qs('#ev-body').value.trim(); if(!title){ alert('Event title required'); return; } const d=getData(); d.events.push({title,date,details}); saveData(d); qs('#ev-title').value=''; renderEvents(); openTab('events'); }
+  function deleteEvent(i){ const d=getData(); d.events.splice(i,1); saveData(d); renderEvents(); }
+
+  // Gallery
+  function renderGallery(){ const d=getData(); const g=qs('#gallery-grid'); g.innerHTML=''; if(!d.gallery.length){ g.innerHTML='<div class="small meta">No photos</div>'; return; } d.gallery.slice().reverse().forEach((url,i)=>{ const img=document.createElement('img'); img.src=url; img.onclick = ()=> window.open(url,'_blank'); g.appendChild(img); }); }
+  function uploadGallery(ev){ const files = Array.from(ev.target.files || []); if(!files.length) return; const d=getData(); const readers = files.map(f=> new Promise((res,rej)=>{ const r=new FileReader(); r.onload = ()=> res(r.result); r.onerror = ()=> rej(); r.readAsDataURL(f); })); Promise.all(readers).then(results=>{ d.gallery.push(...results); saveData(d); renderGallery(); }).catch(()=> alert('Error reading files')); }
+
+  // Teachers
+  function renderTeachers(){ const d=getData(); const el=qs('#teachers-list'); el.innerHTML=''; if(!d.teachers.length){ el.innerHTML='<div class="small meta">No teachers added.</div>'; return; } d.teachers.slice().reverse().forEach((t,i)=>{ const row=document.createElement('div'); row.className='list-item'; row.innerHTML = `<div style="display:flex;gap:10px;align-items:center"><div style="width:56px;height:56px;border-radius:8px;overflow:hidden;background:#fff"><img style="width:100%;height:100%;object-fit:cover" src="${escapeHtml(t.photo||'')}" onerror="this.style.display='none'"></div><div><strong>${escapeHtml(t.name)}</strong><div class="meta">${escapeHtml(t.subject)}</div></div></div><div><button class="btn" onclick="deleteTeacher(${d.teachers.length-1 - i})">Delete</button></div>`; el.appendChild(row); }); }
+  function addTeacher(){ const name=qs('#t-name').value.trim(); const sub=qs('#t-sub').value.trim(); const photo=qs('#t-photo').value.trim(); if(!name){ alert('Name required'); return; } const d=getData(); d.teachers.push({name,subject:sub,photo}); saveData(d); qs('#t-name').value=''; qs('#t-sub').value=''; qs('#t-photo').value=''; renderTeachers(); openTab('teachers'); }
+  function deleteTeacher(i){ const d=getData(); d.teachers.splice(i,1); saveData(d); renderTeachers(); }
+
+  // Fees
+  function saveFeesLink(){ const l=qs('#fees-link').value.trim(); const d=getData(); d.feesLink=l; saveData(d); renderFees(); alert('Fees link saved'); }
+  function renderFees(){ const d=getData(); qs('#fees-link').value = d.feesLink || ''; const a=qs('#pay-link'); a.href = d.feesLink || '#'; a.innerText = d.feesLink ? 'Open Payment Link' : 'No payment link set'; }
+
+  // Contact
+  function sendContact(){ const name=qs('#ct-name').value.trim(); const msg=qs('#ct-msg').value.trim(); if(!name||!msg){ alert('Please add name and message'); return; } const subj = encodeURIComponent('Contact via School App from '+name); const body = encodeURIComponent(msg + '\n\nContact: ' + name); window.location.href = 'mailto:madamsir066@gmail.com?subject='+subj+'&body='+body; }
+
+  // Export / Import
+  function exportData(){ const d=getData(); const blob = new Blob([JSON.stringify(d,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='mkps_data.json'; document.body.appendChild(a); a.click(); a.remove(); }
+  function importData(){ const txt = qs('#import-area').value.trim(); if(!txt){ alert('Paste JSON first'); return; } try{ const parsed = JSON.parse(txt); saveData(parsed); alert('Imported successfully'); location.reload(); } catch(e){ alert('Invalid JSON') } }
+
+  // Admin: school info, sheet API
+  function saveSchoolInfo(){ const d=getData(); d.schoolName = qs('#admin-school').value.trim() || d.schoolName; d.contact = qs('#admin-contact').value.trim() || d.contact; d.address = qs('#admin-address').value.trim() || d.address; saveData(d); initUI(); alert('School info saved'); }
+  function saveSheetApi(){ const url = qs('#sheet-api').value.trim(); const d=getData(); d.sheetHomeworkApi = url; saveData(d); if(url) { fetchSheetHomework(true); alert('Sheet API saved — fetching homework (may take a moment)'); } else alert('Sheet API cleared'); }
+
+  // Fetch Google Sheet WebApp JSON (expected to return array of objects with Class/Subject/Homework or equivalent)
+  async function fetchSheetHomework(force=false){
+    const d = getData();
+    const url = d.sheetHomeworkApi;
+    if(!url) return;
+    try{
+      const res = await fetch(url);
+      if(!res.ok) throw new Error('Sheet fetch failed');
+      const data = await res.json();
+      // data could be array of arrays or array of objects; handle both
+      let parsed = [];
+      if(Array.isArray(data) && data.length && Array.isArray(data[0])){
+        // first row headers
+        const headers = data[0];
+        parsed = data.slice(1).map(r=>{
+          const obj = {};
+          headers.forEach((h,i)=> obj[h] = r[i]);
+          return obj;
+        });
+      } else if(Array.isArray(data) && data.length && typeof data[0] === 'object'){
+        parsed = data;
+      } else {
+        console.warn('Unknown sheet format', data);
+      }
+      // Merge: replace all 'sheet' sources in d.homework with parsed
+      const localOnly = d.homework.filter(h=> h.source !== 'sheet');
+      const sheetItems = parsed.map(it=>{
+        return {
+          title: (it.Title||it.Homework||it.Subject||'').toString().slice(0,120),
+          cls: (it.Class||it.class||it.ClassName||'').toString(),
+          subject: (it.Subject||'').toString(),
+          desc: (it.Homework||it.Desc||it.Description||'').toString(),
+          date: (it.Date||'').toString(),
+          source: 'sheet',
+          created: new Date().toISOString()
+        };
+      }).filter(x=> x.cls );
+      d.homework = localOnly.concat(sheetItems);
+      saveData(d);
+      renderHomework();
+    } catch(e){
+      console.error(e);
+    }
+  }
+
+  // Init UI
+  function initUI(){
+    const d = getData();
+    qs('#year').innerText = new Date().getFullYear();
+    qs('#site-logo').src = DEFAULT_LOGO;
+    qs('#school-name').innerText = d.schoolName || DEFAULT_DATA.schoolName;
+    qs('#school-sub').innerText = `${d.address || DEFAULT_DATA.address} • ${d.contact || DEFAULT_DATA.contact}`;
+    qs('#school-footer').innerText = d.schoolName || DEFAULT_DATA.schoolName;
+    qs('#contact-phone').innerText = d.contact || DEFAULT_DATA.contact;
+    qs('#contact-address').innerText = d.address || DEFAULT_DATA.address;
+    qs('#about-text').innerText = d.about || "Milli Karwaan Public School — committed to quality education and community upliftment.";
+
+    buildClassChips(d.selectedClasses || DEFAULT_DATA.selectedClasses);
+    qs('#setup-admin').value = d.adminName || '';
+    qs('#setup-unlisted').checked = !!d.unlisted;
+    applyUnlisted(d.unlisted);
+
+    // fill hw-class and filter select
+    const hwSel = qs('#hw-class'); const filterSel = qs('#filter-class');
+    hwSel.innerHTML = ''; filterSel.innerHTML = '<option value="all">All selected classes</option>';
+    (d.selectedClasses || DEFAULT_DATA.selectedClasses).forEach(c=>{
+      const opt = document.createElement('option'); opt.value=c; opt.text = 'Class '+c; hwSel.appendChild(opt);
+      const opt2 = document.createElement('option'); opt2.value=c; opt2.text = 'Class '+c; filterSel.appendChild(opt2);
+    });
+
+    // admin inputs
+    qs('#sheet-api').value = d.sheetHomeworkApi || '';
+    qs('#admin-school').value = d.schoolName || '';
+    qs('#admin-contact').value = d.contact || '';
+    qs('#admin-address').value = d.address || '';
+
+    renderHomework(); renderNotices(); renderEvents(); renderGallery(); renderTeachers(); renderFees(); renderLatestNotice();
+
+    // auto-fetch sheet if configured
+    if(d.sheetHomeworkApi) { // fetch but don't block
+      fetchSheetHomework();
+    }
+  }
+
+  // boot
+  (function boot(){
+    const raw = localStorage.getItem(DBKEY);
+    if(!raw){ saveData(DEFAULT_DATA); showSetup(); }
+    initUI();
+    openTab('home');
+  })();
+</script>
+</body>
+</html>
